@@ -1,0 +1,14 @@
+results/cache/
+data/gtzan/genres_original/
+data/giantsteps/audio/
+__pycache__/
+.pytest_cache/
+*.aux
+*.bbl
+*.blg
+*.log
+*.out
+main_old.tex
+main_old2.tex
+*.zip
+results/cache/

@@ -1,0 +1,7 @@
+{
+  "dataset": "giantsteps",
+  "annotation_version": "annotations",
+  "label_files_found": 664,
+  "audio_found_and_used": 664,
+  "missing_audio": []
+}

@@ -1,0 +1,7 @@
+{
+  "dataset": "gtzan",
+  "label_files_found": 999,
+  "audio_found_and_used": 999,
+  "missing_audio": [],
+  "missing_beat_labels": []
+}

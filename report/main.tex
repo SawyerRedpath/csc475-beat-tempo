@@ -1,0 +1,101 @@
+% ISMIR 2021 template (github.com/ismir/paper_templates_archive/2021/latex)
+\documentclass{article}
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{ismir,amsmath,cite,url}
+\usepackage{graphicx}
+\usepackage{color}
+\usepackage{lineno}
+
+\newcommand{\TODO}[1]{\textcolor{red}{[TODO: #1]}}
+
+\title{Comparing madmom and librosa for Tempo Estimation and Beat Tracking on GTZAN and GiantSteps}
+
+\oneauthor{Sawyer Redpath}{University of Victoria, Computer Science \\ {\tt sawyerredpath@uvic.ca}}
+\def\authorname{S. Redpath}
+
+\sloppy
+\begin{document}
+\maketitle
+
+\begin{abstract}
+Tempo estimation (how fast a song is, in beats per minute) and beat tracking (when each beat happens) are core tasks in music information retrieval. I compare \texttt{madmom}, a neural-network-based library, with \texttt{librosa}, a widely used signal-processing baseline, on GTZAN (998 clips) and GiantSteps Tempo (664 tracks), and I add the 1D-StateSpace beat tracker on GTZAN. On both datasets \texttt{madmom} is more accurate: it reaches 94.5\% Accuracy~2 on GTZAN and 86.9\% on GiantSteps, against 84.0\% and 41.9\% for \texttt{librosa}, and its beat F-measure (70\,ms) on GTZAN is 0.871 against 0.753. Most of \texttt{madmom}'s remaining tempo errors are octave errors, mainly half-tempo answers for fast songs. 1D-StateSpace, run as released, scored only 0.247, and I show that its beats are on median about twice as far apart as the true beats, with its decoder settling at its slowest allowed tempo in the clips I inspected.
+\end{abstract}
+
+\section{Introduction}\label{sec:introduction}
+Tempo estimation finds how fast a song is in beats per minute (BPM); beat tracking finds the times of the beats, like tapping a foot along with the music. I ask three questions: (1) how accurate are two popular tools on general-purpose music (GTZAN) compared with electronic dance music (GiantSteps)? (2) how often do they answer at double or half the true tempo, the so-called octave errors? (3) how well do they track beats in different genres? I compare \texttt{madmom}~\cite{bock2016}, which uses neural networks, with \texttt{librosa}~\cite{mcfee2015}, a simpler baseline, and with 1D-StateSpace~\cite{heydari2022} for beat tracking.
+
+\section{Datasets and Preprocessing}\label{sec:data}
+\textbf{GTZAN}~\cite{tzanetakis2002} has 1{,}000 30-second clips, 100 in each of 10 genres. I use the tempo and beat annotations of the \texttt{gtzan\_tempo\_beat} repository for both tasks. The repository has labels for 999 clips (it has no annotation for \texttt{reggae.00086}) and the audio for all 999 was found, but one of them, \texttt{jazz.00054}, cannot be decoded (a known corrupted clip) and is excluded, so \textbf{998 clips} are evaluated. GTZAN has known faults, including repeated and mislabeled excerpts and distorted audio~\cite{sturm2013}; I discuss their effect in Section~\ref{sec:errors}.
+
+\textbf{GiantSteps Tempo}~\cite{knees2015} contains electronic dance music previews with tempo labels only, so it is used for tempo estimation only. I use the original annotations (not the corrected \texttt{annotations\_v2}). The repository lists 664 tracks; the audio for all 664 was downloaded and decoded, so \textbf{664 songs} are evaluated.
+
+\textbf{Preprocessing.} \texttt{librosa} reads each file as mono audio at 22{,}050\,Hz. \texttt{madmom} reads mono audio at 44{,}100\,Hz and feeds its network log-filtered spectrograms with frame sizes of 1024, 2048 and 4096 samples, producing a beat activation 100 times per second. 1D-StateSpace uses BeatNet's own front end and works at 50 frames per second.
+
+\section{Methods and Evaluation Metrics}\label{sec:methods}
+\textbf{Systems.} \texttt{madmom} (installed from its GitHub master, version 0.17.dev0, commit 27f032e): tempo from the beat activations of its recurrent network with the default tempo-estimation processor (comb filters, searching 40 to 250\,BPM), and beats from its dynamic Bayesian network (DBN) beat tracker. \texttt{librosa} 1.0.1: \texttt{feature.tempo} and \texttt{beat.beat\_track} with default settings. 1D-StateSpace (\texttt{jump-reward-inference} 0.0.8 with BeatNet 1.1.3): pretrained model~1, which was trained without GTZAN, with its causal jump-reward decoder, and a fresh decoder for every song. All tools were run with default settings and no tuning on this data. Python 3.12, NumPy 2.5.5, SciPy 1.18.1, PyTorch 2.15.0 and \texttt{mir\_eval} 0.8.2. The default offline \texttt{madmom} beat networks are bidirectional LSTMs; the closest description I found of networks of this kind reports training on the Ballroom, Hainsworth and SMC datasets and not on GTZAN~\cite{bock2014}. I did not verify that the shipped model files are those networks, so I cannot rule out overlap with the test data. The tempo estimator adds no trained parameters of its own.
+
+\textbf{Accuracy~1} counts an estimate $\hat{T}$ as correct if $|\hat{T}-T|\le 0.04\,T$ for the true tempo $T$~\cite{gouyon2006}. \textbf{Accuracy~2} also accepts $\hat{T}$ within 4\% of $T/3$, $T/2$, $2T$ or $3T$~\cite{gouyon2006}. I also label each estimate as correct, double, half, triple, third or other, which supports the octave-error analysis.
+
+\textbf{Beat F-measure.} A predicted beat is a hit if it lies within 70\,ms of a true beat; precision, recall and their harmonic mean are computed with \texttt{mir\_eval}~\cite{raffel2014}. I report the score over all beats and, in a second column, with the first 5\,seconds ignored, because a real-time tracker needs time to lock on.
+
+\section{Experimental Results}\label{sec:results}
+\textbf{Tempo.} \tabref{tab:tempo} shows that \texttt{madmom} beats \texttt{librosa} on both datasets. The gap is modest on GTZAN (94.5\% against 84.0\% Accuracy~2) and very large on GiantSteps (86.9\% against 41.9\%). Both tools do worse on GiantSteps than on GTZAN under Accuracy~1, but \texttt{librosa} also loses badly under Accuracy~2, so its GiantSteps errors are mostly not octave errors (Section~\ref{sec:errors}).
+
+\begin{table}
+ \begin{center}
+ \IfFileExists{generated/tempo_table.tex}{\input{generated/tempo_table.tex}}{\TODO{run scripts/make\_figures.py}}
+ \end{center}
+ \caption{Tempo estimation accuracy (\%). $N$ is the number of songs evaluated.}
+ \label{tab:tempo}
+\end{table}
+
+\textbf{Genres.} \figref{fig:genre} shows accuracy per GTZAN genre. Disco is easiest for both tools (Accuracy~1 of 96\% for \texttt{madmom} and 95\% for \texttt{librosa}); classical is hardest (52\% and 41\%), and jazz is also low for \texttt{librosa} (47\%). The largest gap between the two accuracy measures is reggae for \texttt{madmom}: 59.6\% Accuracy~1 but 100\% Accuracy~2, meaning that every reggae error is an accepted octave relation.
+
+\begin{figure}
+ \IfFileExists{figures/genre_accuracy.pdf}{\includegraphics[width=\columnwidth]{figures/genre_accuracy.pdf}}{\centerline{\framebox{\TODO{run scripts/make\_figures.py}}}}
+ \caption{Tempo accuracy per GTZAN genre for each system.}
+ \label{fig:genre}
+\end{figure}
+
+\textbf{Beats.} \tabref{tab:beats} gives the beat-tracking scores on GTZAN. \texttt{madmom} reaches 0.871 and \texttt{librosa} 0.753; skipping the first 5\,seconds changes either by less than 0.01. Both tools are best on disco (0.964 and 0.907) and worst on classical (0.663 and 0.565); jazz is also low for both (0.773 and 0.592). 1D-StateSpace scores 0.247 and is nearly flat across genres (0.21 to 0.28), which points to a systematic problem and not to genre difficulty (Section~\ref{sec:errors}).
+
+\begin{table}
+ \begin{center}
+ \IfFileExists{generated/beat_table.tex}{\input{generated/beat_table.tex}}{\TODO{run scripts/make\_figures.py}}
+ \end{center}
+ \caption{Beat tracking on GTZAN (998 clips): mean F-measure with a 70\,ms window; the last column ignores beats in the first 5\,s.}
+ \label{tab:beats}
+\end{table}
+
+\section{Octave Errors and Failure Modes}\label{sec:errors}
+\tabref{tab:octave} splits every estimate into correct, double, half, or other. I also grouped errors by the true tempo of the song.
+
+\begin{table}
+ \begin{center}
+ \IfFileExists{generated/octave_table.tex}{\input{generated/octave_table.tex}}{\TODO{run scripts/make\_figures.py}}
+ \end{center}
+ \caption{Percentage of estimates by error type.}
+ \label{tab:octave}
+\end{table}
+
+\textbf{Where octave errors occur.} Errors depend strongly on the true tempo. Half-tempo answers are concentrated on fast songs: above 170\,BPM, \texttt{madmom} answers at half tempo for 64\% of GTZAN songs and 47\% of GiantSteps songs, and \texttt{librosa} for 79\% of GTZAN songs. Double-tempo answers are concentrated on slow songs: below 90\,BPM, \texttt{librosa} doubles 43\% (GTZAN) and 38\% (GiantSteps) of songs, and \texttt{madmom} 15\% and 21\%. This is why \texttt{madmom}'s main error on GiantSteps is half tempo (23.9\%, against 2.6\% double): that dataset has 126 songs above 170\,BPM out of 664.
+
+\textbf{Why (musically).} Music has several valid pulse levels at once: a listener may tap every beat, every half-beat or every bar. For fast or busy music many listeners prefer a slower pulse, and for slow music a faster one, so the annotated tempo is one reasonable choice among several related ones~\cite{gouyon2006,gouyon2005}. The pattern in these results, errors moving toward a middle range, is what this explanation predicts, although I did not test listeners' preferences.
+
+\textbf{Why (algorithmically).} Many tempo methods look for repeating patterns, for example with autocorrelation or comb filters~\cite{scheirer1998,klapuri2006,bock2015}. A pattern repeating every beat also repeats every two beats, so peaks appear at multiples of the true period, and the method must choose among them using a preference for some tempo range. \texttt{madmom}'s processor searches 40 to 250\,BPM and reports the strongest peak of its comb-filter histogram; I did not find a prior toward a particular tempo in its code, and I did not determine why it answers at half tempo for fast songs. \texttt{librosa} multiplies its tempo evidence by a log-normal-style prior centered on 120\,BPM by default (\texttt{start\_bpm}=120, width 1.0), which favors tempos near 120\,BPM. The non-octave errors on GiantSteps fit this account: 170 songs (25.6\%) are estimated at about 2/3 of the true tempo and 71 (10.7\%) at about 4/3. A 174\,BPM song at 2/3 and a 90\,BPM song at 4/3 both land near 120\,BPM. This agreement is consistent with the prior's pull toward 120\,BPM, but I did not run a controlled test, such as changing \texttt{start\_bpm}.
+
+\textbf{Beat tracking.} Classical and jazz are hardest for both working trackers, which fits expressive timing and soft note onsets, but I did not test this. For 1D-StateSpace, in three inspected clips the first beats arrive about 4 seconds in (the decoder's start-up delay), the first gaps are shorter (in one clip matching the true spacing), and the gaps then settle at about 1.1\,s, which is about 54\,BPM and close to the decoder's lowest allowed tempo (55\,BPM). Across the dataset its beats are 2.1 times farther apart than the true ones, and shifting its beats in time does not help, so this is a tempo problem and not a timing offset. As a diagnostic, decoding the same BeatNet network offline with a different decoder scored 0.82 on 40 clips, so the network is not the cause. I did not find out why the real-time decoder collapses; the packages are far newer than those it was written for, and I did not test whether that matters. I therefore report 1D-StateSpace as run and do not claim it reflects the published method's performance.
+
+\textbf{GTZAN caveats.} GTZAN has repeated, mislabeled and distorted excerpts~\cite{sturm2013}, and I found one clip that cannot be decoded. Some errors may therefore come from the data, not from the algorithms. These results come from a single run with default settings, so I give no confidence intervals.
+
+\section{Related Work}\label{sec:related}
+Early tempo estimation programs looked for repeating patterns in the audio~\cite{scheirer1998,klapuri2006}. Gouyon et al.~\cite{gouyon2006} compared many of them on the same music, introduced the Accuracy~1 and Accuracy~2 scores, and found that double and half tempo errors were common. Gouyon and Dixon~\cite{gouyon2005} reviewed how computers describe rhythm. Percival and Tzanetakis~\cite{percival2014} proposed a simple tempo method that is part of Marsyas~\cite{tzanetakis2000}.
+
+Newer work uses neural networks: B{\"o}ck and Schedl~\cite{bock2011} for beat tracking and B{\"o}ck et al.~\cite{bock2015} for tempo, both available in \texttt{madmom}~\cite{bock2016}. Schreiber and M{\"u}ller~\cite{schreiber2018} estimate tempo with a convolutional network. Heydari et al.~\cite{heydari2021,heydari2022} proposed fast beat tracking methods that underlie 1D-StateSpace. Beat tracking is usually scored with the F-measure, implemented in \texttt{mir\_eval}~\cite{raffel2014}. GTZAN~\cite{tzanetakis2002,sturm2013} and GiantSteps~\cite{knees2015} are the datasets used here.
+
+\section{Conclusion}
+\texttt{madmom} was more accurate than \texttt{librosa} on both tasks and both datasets, most strongly on electronic dance music. For both tools the dominant tempo errors are octave errors that depend on the true tempo: fast songs are answered at half tempo and slow songs at double tempo, and \texttt{librosa} shows an additional pull toward about 120\,BPM. 1D-StateSpace, run as released in my environment, did not perform usefully, and finding out whether this is a property of the method or of my setup is left for future work.
+
+\bibliography{references}
+\end{document}
